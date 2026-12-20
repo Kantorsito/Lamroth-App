@@ -90,6 +90,10 @@ label.chk{display:flex;align-items:center;gap:10px;font-size:15px}label.chk inpu
 #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:12px 16px;border-radius:12px;font-size:14px;max-width:min(92vw,400px);opacity:0;pointer-events:none;transition:opacity .2s}
 #toast.on{opacity:1}
 .two{display:flex;gap:8px;flex-wrap:wrap}.two>*{flex:1 1 120px}
+.avs{border:0;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:8px}.avs legend{font-size:13px;color:var(--mut);margin-bottom:6px;padding:0}
+.avs label{cursor:pointer;position:relative}.avs input{position:absolute;opacity:0;width:1px;height:1px}
+.avs span{display:inline-flex;align-items:center;height:40px;padding:0 14px;border-radius:20px;border:1px solid var(--line);background:var(--card);font-size:14px;font-weight:500}
+.avs input:checked+span{background:var(--acc);border-color:var(--acc);color:#fff}.avs input:focus-visible+span{outline:3px solid var(--acc);outline-offset:2px}
 .fl{font-size:13px;color:var(--mut);display:flex;flex-direction:column;gap:4px}
 #sync{width:8px;height:8px;border-radius:4px;background:var(--acc);animation:pl 1s infinite alternate}
 @keyframes pl{from{opacity:.3}to{opacity:1}}
@@ -128,7 +132,12 @@ const P={check:'M20 6L9 17l-5-5',list:'M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M
 const CATS={
  sab:[{id:'presentismo',n:'Presentismo',s:'Próximamente',i:'check',t:'soon'},{id:'check',n:'Checklist',i:'list',t:'check'},{id:'recs',n:'Recordatorios',s:'Con alarma',i:'bell',t:'recs'},{id:'notas',n:'Notas',s:'Ideas sueltas',i:'note',t:'notas'},{id:'calendario',n:'Calendario',s:'Sheet de sábados',i:'cal',t:'link'},{id:'excels',n:'Excels de janijim',s:'Uno por grupo',i:'table',t:'glink'}],
  maj:[{id:'cron',n:'Cronograma',s:'Día por día',i:'clock',t:'cron'},{id:'check',n:'Checklist',i:'list',t:'check'},{id:'notas',n:'Notas',s:'Incidencias e ideas',i:'note',t:'notas'},{id:'listas',n:'Listas',s:'Anotados por grupo',i:'table',t:'glink'},{id:'reportes',n:'Reportes',s:'De janijim',i:'clip',t:'link'},{id:'inscriptos',n:'Inscriptos',s:'Excel general',i:'people',t:'link'}]};
-const TIPOS={general:{n:'General',c:'#3D6FC4'},comida:{n:'Comida',c:'#D9961A'},especial:{n:'Especial',c:'#9B4FC2'},peula:{n:'Peula',c:'#2E8B57'},otro:{n:'Otro',c:'#8A857B'}};
+const TIPOS={general:{n:'Generales',c:'#E06666'},peula:{n:'Grupales',c:'#6AA84F'},comida:{n:'Comidas',c:'#6D9EEB'},recreacion:{n:'Pileta y juegos',c:'#F1C232'},judaismo:{n:'Tefilot y Neshamá',c:'#F6B26B'},especial:{n:'Especiales',c:'#8E7CC3'},rutina:{n:'Rutina',c:'#B7B7B7'},otro:{n:'Otro',c:'#B7B7B7'}};
+/* minutos del día; lo que pasa de medianoche (antes de las 5) cuenta como parte del día anterior */
+const mm=t=>{const[a,b]=String(t||'0:0').split(':').map(Number);const m=a*60+(b||0);return m<300?m+1440:m};
+const nowM=()=>{const d=new Date();return mm(pad(d.getHours())+':'+pad(d.getMinutes()))};
+const byIni=(a,b)=>mm(a.ini)-mm(b.ini);
+const majHoy=()=>{const d=new Date();if(d.getHours()<5)d.setDate(d.getDate()-1);const t=+parse(ymd(d));if(!M())return 0;for(let n=1;n<=M().dias;n++)if(+dayDate(n)===t)return n;return 0};
 const DOW=['Dom','Lun','Mar','Mié','Jue','Vie','Sáb'];
 const COLORS=['#2E7D5B','#C0392B','#7B4BB7','#1F78B4','#D9961A','#E0609A','#3D6FC4','#8A857B'];
 
@@ -195,8 +204,8 @@ function home(){
   const ts=tasksFor('sab'),k=nextSat(),pend=ts.filter(t=>!done(t,k)),nx=pend.find(t=>t.hora>=nowHM())||pend[0];
   h+=`<button class="hero" data-a="open" data-v="check"><p class="k">Próximo · sábado ${esc(fmt(nextSat()))}</p><b>${nx?esc(nx.texto)+' · '+esc(nx.hora):(ts.length?'Todo listo':'Armá tu checklist del sábado')}</b><span style="font-size:13px;opacity:.9">Checklist: ${ts.length-pend.length} de ${ts.length} hechas</span></button>`;
  }else if(M()){
-  const d=curDay(),cs=S.cron.filter(c=>c.dia===d).sort((a,b)=>a.ini.localeCompare(b.ini)),n=nowHM(),hoy=isMajToday();
-  const now=hoy&&cs.find(c=>c.ini<=n&&n<c.fin),nx=hoy?cs.find(c=>c.ini>n):cs[0];
+  const mh=majHoy(),d=mh||curDay(),cs=S.cron.filter(c=>c.dia===d).sort(byIni),n=nowM(),hoy=!!mh;
+  const now=hoy&&cs.find(c=>mm(c.ini)<=n&&n<mm(c.fin)),nx=hoy?cs.find(c=>mm(c.ini)>n):cs[0];
   const ts=tasksFor('maj',d).filter(t=>!done(t,M().id+'-d'+d));
   h+=`<button class="hero dark" data-a="open" data-v="cron"><p class="k" style="color:#F2A27E">${now?'Ahora · '+esc(now.ini)+'–'+esc(now.fin):esc(M().nombre)+' · Día '+d+' de '+M().dias}</p><b>${esc(now?now.a:(nx?(hoy?'Sigue: ':'')+nx.a:'Sin cronograma cargado'))}</b><span style="font-size:13px;opacity:.85">${now&&nx?'Después: '+esc(nx.a)+' · '+esc(nx.ini)+' · ':''}${ts.length} tareas pendientes</span></button>`;
  }
@@ -213,6 +222,9 @@ function sub(c){
 }
 const head=t=>`<button class="back" data-a="go" data-v="home">‹ Inicio</button><h1 style="font-size:28px">${esc(t)}</h1>`;
 const daysBar=()=>M()?`<div class="days" role="group" aria-label="Día del majané">${Array.from({length:M().dias},(_,i)=>{const d=dayDate(i+1);return`<button data-a="day" data-v="${i+1}" aria-pressed="${V.day===i+1}"><span>${DOW[d.getDay()]}</span>${d.getDate()}</button>`}).join('')}</div>`:'';
+const AV=[[0,'En el momento'],[30,'30 min antes'],[60,'1 h antes'],[120,'2 h antes']];
+const avChips=()=>`<fieldset class="avs"><legend>Avisarme</legend>${AV.map(([v,l])=>`<label><input type="checkbox" name="av" value="${v}" ${v===0?'checked':''}><span>${l}</span></label>`).join('')}</fieldset>`;
+const avTxt=a=>(a&&a.length)?' · avisa '+a.map(v=>v===0?'en el momento':v<60?v+"'":(v/60)+'h antes').join(', '):'';
 const tick=on=>on?`<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="${P.check}"/></svg>`:'';
 
 function vCheck(){
@@ -220,16 +232,16 @@ function vCheck(){
  let h=head('Checklist');
  h+=m==='maj'?daysBar():`<p class="sample" style="font-size:14px">Sábado ${esc(fmt(nextSat()))} · la lista se repite cada sábado</p>`;
  h+=`<div class="bar"><div><i style="width:${ts.length?Math.round(n/ts.length*100):0}%"></i></div>${n} de ${ts.length}</div>`;
- h+=V.form?`<form class="add" data-f="task"><input name="texto" placeholder="Tarea" required aria-label="Tarea"><div class="two"><input type="time" name="hora" value="12:00" aria-label="Hora" required><label class="chk"><input type="checkbox" name="alarma" checked> Alarma</label></div>${m==='maj'?'<label class="chk"><input type="checkbox" name="todos"> Todos los días del majané</label>':''}<div class="two"><button type="button" class="btn2" data-a="form">Cancelar</button><button class="btn">Agregar</button></div></form>`:'';
- h+=ts.length?ts.map(t=>`<div class="row ${done(t,k)?'done':''}"><button class="box" data-a="tick" data-v="${esc(t.id)}" aria-pressed="${done(t,k)}" aria-label="Marcar ${esc(t.texto)}">${tick(done(t,k))}</button><span class="t"><span>${esc(t.texto)}</span><small>${esc(t.hora)}${m==='maj'&&t.dia===0?' · todos los días':''}${t.alarma?(m==='sab'?' · alarma todos los sábados':' · alarma'):''}</small></span>${t.alarma?`<span class="ic" style="width:30px;height:30px">${ico('bell',16)}</span>`:''}<button class="x" data-a="deltask" data-v="${esc(t.id)}" aria-label="Borrar">×</button></div>`).join(''):`<p class="empty">No hay tareas${m==='maj'?' para este día':''} todavía.</p>`;
+ h+=V.form?`<form class="add" data-f="task"><input name="texto" placeholder="Tarea" required aria-label="Tarea"><input type="time" name="hora" value="12:00" aria-label="Hora" required>${avChips()}${m==='maj'?'<label class="chk"><input type="checkbox" name="todos"> Todos los días del majané</label>':''}<div class="two"><button type="button" class="btn2" data-a="form">Cancelar</button><button class="btn">Agregar</button></div></form>`:'';
+ h+=ts.length?ts.map(t=>`<div class="row ${done(t,k)?'done':''}"><button class="box" data-a="tick" data-v="${esc(t.id)}" aria-pressed="${done(t,k)}" aria-label="Marcar ${esc(t.texto)}">${tick(done(t,k))}</button><span class="t"><span>${esc(t.texto)}</span><small>${esc(t.hora)}${m==='maj'&&t.dia===0?' · todos los días':''}${avTxt(t.avisos)}${t.alarma&&m==='sab'?' (cada sábado)':''}</small></span>${t.alarma?`<span class="ic" style="width:30px;height:30px">${ico('bell',16)}</span>`:''}<button class="x" data-a="deltask" data-v="${esc(t.id)}" aria-label="Borrar">×</button></div>`).join(''):`<p class="empty">No hay tareas${m==='maj'?' para este día':''} todavía.</p>`;
  if(!V.form)h+=`<button class="btn" data-a="form">+ Nueva tarea</button>`;
  return h;
 }
 function vRecs(){
  const rs=[...S.recs].sort((a,b)=>(a.fecha+a.hora).localeCompare(b.fecha+b.hora));
  let h=head('Recordatorios');
- h+=V.form?`<form class="add" data-f="rec"><input name="texto" placeholder="Qué tenés que hacer" required aria-label="Recordatorio"><div class="two"><input type="date" name="fecha" value="${today()}" required aria-label="Fecha"><input type="time" name="hora" value="19:00" required aria-label="Hora"></div><label class="chk"><input type="checkbox" name="alarma" checked> Alarma</label><div class="two"><button type="button" class="btn2" data-a="form">Cancelar</button><button class="btn">Agregar</button></div></form>`:`<button class="btn" data-a="form">+ Nuevo recordatorio</button>`;
- h+=rs.length?rs.map(r=>`<div class="row ${r.hecho?'done':''}"><button class="box" data-a="rtick" data-v="${esc(r.id)}" aria-pressed="${r.hecho}" aria-label="Marcar ${esc(r.texto)}">${tick(r.hecho)}</button><span class="t"><span>${esc(r.texto)}</span><small>${esc(fmt(r.fecha))} · ${esc(r.hora)}${r.alarma?' · alarma':''}</small></span><button class="x" data-a="delrec" data-v="${esc(r.id)}" aria-label="Borrar">×</button></div>`).join(''):`<p class="empty">Sin recordatorios.</p>`;
+ h+=V.form?`<form class="add" data-f="rec"><input name="texto" placeholder="Qué tenés que hacer" required aria-label="Recordatorio"><div class="two"><input type="date" name="fecha" value="${today()}" required aria-label="Fecha"><input type="time" name="hora" value="19:00" required aria-label="Hora"></div>${avChips()}<div class="two"><button type="button" class="btn2" data-a="form">Cancelar</button><button class="btn">Agregar</button></div></form>`:`<button class="btn" data-a="form">+ Nuevo recordatorio</button>`;
+ h+=rs.length?rs.map(r=>`<div class="row ${r.hecho?'done':''}"><button class="box" data-a="rtick" data-v="${esc(r.id)}" aria-pressed="${r.hecho}" aria-label="Marcar ${esc(r.texto)}">${tick(r.hecho)}</button><span class="t"><span>${esc(r.texto)}</span><small>${esc(fmt(r.fecha))} · ${esc(r.hora)}${avTxt(r.avisos)}</small></span><button class="x" data-a="delrec" data-v="${esc(r.id)}" aria-label="Borrar">×</button></div>`).join(''):`<p class="empty">Sin recordatorios.</p>`;
  return h;
 }
 function vNotas(){
@@ -240,11 +252,11 @@ function vNotas(){
 }
 function vCron(){
  if(!M())return head('Cronograma')+`<p class="empty">Configurá el majané en Ajustes.</p>`;
- const cs=S.cron.filter(c=>c.dia===V.day).sort((a,b)=>a.ini.localeCompare(b.ini)),n=nowHM(),hoy=+dayDate(V.day)===+parse(today());
- const gc=Object.fromEntries(grupos().map(g=>[g.grupo,g.color]));
+ const cs=S.cron.filter(c=>c.dia===V.day).sort(byIni),n=nowM(),hoy=majHoy()===V.day;
+ const gc=Object.fromEntries(grupos().map(g=>[g.grupo.toLowerCase(),g.color]));const gi=n=>{const i=grupos().findIndex(g=>g.grupo.toLowerCase()===n.toLowerCase());return i<0?99:i};
  let h=head('Cronograma')+daysBar();
- h+=`<div class="leg">${['general','comida','especial','peula'].map(k=>`<span><i style="background:${TIPOS[k].c}"></i>${TIPOS[k].n}</span>`).join('')}</div>`;
- h+=cs.length?cs.map(c=>{const T=TIPOS[c.t]||TIPOS.otro,on=hoy&&c.ini<=n&&n<c.fin,pe=Object.entries(c.p||{});return `<div class="blk ${on?'now':''}" style="--tc:${T.c}"><div class="bh"><span class="hr">${esc(c.ini)}–${esc(c.fin)}</span><span class="t"><span>${esc(c.a)}</span><small>${T.n}${on?' · <b style="color:var(--acc)">Ahora</b>':''}</small></span></div>${pe.length?`<ul class="pl">${pe.map(([g,v])=>`<li title="${esc(g)}"><span class="dot" style="background:${esc(gc[g]||'#8A857B')}"></span>${esc(v)}</li>`).join('')}</ul>`:''}</div>`}).join(''):`<p class="empty">${S.cron.length?'No hay actividades este día.':'Todavía no hay cronograma cargado para este majané.'}</p>`;
+ h+=`<div class="leg">${['peula','general','comida','recreacion','judaismo','especial','rutina'].map(k=>`<span><i style="background:${TIPOS[k].c}"></i>${TIPOS[k].n}</span>`).join('')}</div>`;
+ h+=cs.length?cs.map(c=>{const T=TIPOS[c.t]||TIPOS.otro,on=hoy&&mm(c.ini)<=n&&n<mm(c.fin),pe=Object.entries(c.p||{}).sort((x,y)=>gi(x[0])-gi(y[0]));return `<div class="blk ${on?'now':''}" style="--tc:${T.c}"><div class="bh"><span class="hr">${esc(c.ini)}–${esc(c.fin)}</span><span class="t"><span>${esc(c.a)}</span><small>${T.n}${on?' · <b style="color:var(--acc)">Ahora</b>':''}</small></span></div>${pe.length?`<ul class="pl">${pe.map(([g,v])=>`<li title="${esc(g)}"><span class="dot" style="background:${esc(gc[g.toLowerCase()]||'#8A857B')}"></span>${esc(v)}</li>`).join('')}</ul>`:''}</div>`}).join(''):`<p class="empty">${S.cron.length?'No hay actividades este día.':'Todavía no hay cronograma cargado para este majané.'}</p>`;
  return h;
 }
 function vLink(c){
@@ -333,9 +345,9 @@ document.addEventListener('submit',e=>{
   return;
  }
  if(!S)return;
- const f=e.target,d=Object.fromEntries(new FormData(f)),al=!!d.alarma,tmp='tmp'+Date.now();
- if(f.dataset.f==='task'){const todos=modo()==='maj'&&!!d.todos;const t={id:tmp,modo:modo(),dia:modo()==='maj'?(todos?0:V.day):0,todos,hora:d.hora,texto:d.texto.trim(),alarma:al};V.form=false;api('addTarea',[t],()=>S.tareas.push(t),al?(todos?'Tarea guardada con alarma todos los días':'Tarea guardada con alarma'):'Tarea guardada')}
- if(f.dataset.f==='rec'){const r={id:tmp,fecha:d.fecha,hora:d.hora,texto:d.texto.trim(),alarma:al,hecho:false};V.form=false;api('addRec',[r],()=>S.recs.push(r),al?'Recordatorio con alarma: '+fmt(d.fecha)+' '+d.hora:'Recordatorio guardado')}
+ const f=e.target,fd=new FormData(f),d=Object.fromEntries(fd),av=fd.getAll('av').map(Number),al=av.length>0,tmp='tmp'+Date.now();
+ if(f.dataset.f==='task'){const todos=modo()==='maj'&&!!d.todos;const t={id:tmp,modo:modo(),dia:modo()==='maj'?(todos?0:V.day):0,todos,hora:d.hora,texto:d.texto.trim(),alarma:al,avisos:av};V.form=false;api('addTarea',[t],()=>S.tareas.push(t),al?(todos?'Tarea guardada con alarma todos los días':'Tarea guardada con alarma'):'Tarea guardada')}
+ if(f.dataset.f==='rec'){const r={id:tmp,fecha:d.fecha,hora:d.hora,texto:d.texto.trim(),alarma:al,avisos:av,hecho:false};V.form=false;api('addRec',[r],()=>S.recs.push(r),al?'Recordatorio con alarma: '+fmt(d.fecha)+' '+d.hora:'Recordatorio guardado')}
  if(f.dataset.f==='nota'){const n={id:tmp,modo:modo(),fecha:today()+' '+nowHM(),texto:d.texto.trim()};api('addNota',[n],()=>S.notas.push(n))}
  if(f.dataset.f==='grupo'){const g={grupo:d.grupo.trim(),color:d.color};api('addGrupo',[g],()=>{if(!S.grupos.some(x=>x.grupo.toLowerCase()===g.grupo.toLowerCase()))S.grupos.push(g)})}
 });
