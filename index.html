@@ -95,12 +95,21 @@ label.chk{display:flex;align-items:center;gap:10px;font-size:15px}label.chk inpu
 .avs span{display:inline-flex;align-items:center;height:40px;padding:0 14px;border-radius:20px;border:1px solid var(--line);background:var(--card);font-size:14px;font-weight:500}
 .avs input:checked+span{background:var(--acc);border-color:var(--acc);color:#fff}.avs input:focus-visible+span{outline:3px solid var(--acc);outline-offset:2px}
 .fl{font-size:13px;color:var(--mut);display:flex;flex-direction:column;gap:4px}
+#net{font-size:12px;font-weight:600;color:#8F3513;background:#FBEDE6;border-radius:12px;padding:4px 10px;white-space:nowrap}
+#splash{position:fixed;inset:0;z-index:50;background:var(--bg);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;transition:opacity .35s}
+#splash.out{opacity:0;pointer-events:none}
+#splash img{width:96px;height:96px;border-radius:22px;box-shadow:0 8px 24px rgb(0 0 0/.12)}
+#splash b{font:700 28px 'Space Grotesk',sans-serif;color:var(--ink)}
+#splash .ld{width:120px;height:4px;border-radius:2px;background:var(--seg);overflow:hidden}
+#splash .ld i{display:block;width:40%;height:100%;border-radius:2px;background:var(--ink);animation:ld 1.1s ease-in-out infinite}
+@keyframes ld{0%{transform:translateX(-100%)}100%{transform:translateX(250%)}}
 #sync{width:8px;height:8px;border-radius:4px;background:var(--acc);animation:pl 1s infinite alternate}
 @keyframes pl{from{opacity:.3}to{opacity:1}}
 body{padding-bottom:env(safe-area-inset-bottom)}.top{padding-top:max(16px,env(safe-area-inset-top))}
 </style>
 </head>
 <body>
+<div id="splash" aria-hidden="true"><img src="/apple-touch-icon.png" alt=""><b>Lamroth</b><span class="ld"><i></i></span></div>
 <div id="app">
   <div class="top">
     <div class="seg" role="group" aria-label="Modo">
@@ -108,7 +117,7 @@ body{padding-bottom:env(safe-area-inset-bottom)}.top{padding-top:max(16px,env(sa
       <button data-a="mode" data-v="maj" aria-pressed="false">Majané</button>
     </div>
     <div style="display:flex;align-items:center;gap:10px">
-      <span id="sync" hidden title="Guardando…"></span>
+      <span id="net" hidden></span><span id="sync" hidden title="Guardando…"></span>
       <div class="pf">
         <button class="av" data-a="menu" aria-haspopup="menu" aria-expanded="false" aria-label="Perfil">·</button>
         <div class="menu" role="menu" hidden>
@@ -119,10 +128,11 @@ body{padding-bottom:env(safe-area-inset-bottom)}.top{padding-top:max(16px,env(sa
       </div>
     </div>
   </div>
-  <main id="main"><p class="empty">Cargando…</p></main>
+  <main id="main"></main>
 </div>
 <div id="toast" role="status" aria-live="polite"></div>
 <script>
+const T0=Date.now();
 /* ============ CONFIG ============
    Pegá acá la URL de tu Apps Script (Implementar > Gestionar implementaciones > URL que termina en /exec) */
 const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbwHspCM51cL5GQWsbAHKNlQhvtwYoE6pA1lB5Jj-bgP9hHYqmj5t7xhr6E942MU219K/exec";
@@ -172,17 +182,45 @@ let WHO='';
 const LS='lamroth-who';
 const lsGet=()=>{try{return localStorage.getItem(LS)||''}catch(e){return ''}};
 const lsSet=v=>{try{v?localStorage.setItem(LS,v):localStorage.removeItem(LS)}catch(e){}};
+/* ---------- conexión, caché y cola sin señal ---------- */
+const kS=()=>'lamroth-state-'+WHO, kQ=()=>'lamroth-q-'+WHO;
+const jGet=(k,d)=>{try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}};
+const jSet=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
+let OFF=false,flushing=false;
 async function call(fn,args,who){
- const res=await fetch(SCRIPT_URL,{method:'POST',body:JSON.stringify({fn,who:who||WHO,args:args||[]})});
+ let res;
+ try{
+  const ctl=new AbortController(),tm=setTimeout(()=>ctl.abort(),20000);
+  res=await fetch(SCRIPT_URL,{method:'POST',body:JSON.stringify({fn,who:who||WHO,args:args||[]}),signal:ctl.signal});
+  clearTimeout(tm);
+ }catch(e){const x=new Error('Sin conexión');x.net=true;throw x}
  const data=await res.json();
  if(!data.ok)throw new Error(data.error||'Error');
  return data.state;
 }
+function setS(st){S=st;jSet(kS(),st);setOff(false)}
+function saveLocal(){if(S)jSet(kS(),S)}
+const queue=()=>jGet(kQ(),[]);
+function setOff(v){OFF=v;net()}
+function net(){const n=$('#net');if(!n)return;const c=WHO?queue().length:0;n.hidden=!OFF&&!c;n.textContent=OFF?(c?'Sin señal · '+c+' sin subir':'Sin señal'):(c?'Subiendo '+c+'…':'')}
+function enqueue(fn,args){const qq=queue();qq.push({fn,args});jSet(kQ(),qq);saveLocal();setOff(true)}
+async function flush(){
+ if(flushing||!WHO)return;let qq=queue();if(!qq.length)return;
+ flushing=true;net();let st=null;
+ while(qq.length){
+  const op=qq[0];
+  try{st=await call(op.fn,op.args)}
+  catch(e){if(e.net){flushing=false;setOff(true);return}toast('No se pudo subir un cambio: '+e.message)}
+  qq.shift();jSet(kQ(),qq);
+ }
+ flushing=false;if(st){setS(st);render()}net();
+}
 function api(fn,args,optimistic,msg){
- if(optimistic){optimistic();render()}
+ if(optimistic){optimistic();saveLocal();render()}
+ if(OFF||queue().length||!navigator.onLine){enqueue(fn,args);toast('Guardado en el celu. Se sube cuando vuelva la señal.');flush();return}
  pending++;sync();
- call(fn,args).then(st=>{pending--;sync();S=st;render();if(msg)toast(msg)})
-  .catch(e=>{pending--;sync();toast('No se pudo guardar: '+e.message);load()});
+ call(fn,args).then(st=>{pending--;sync();setS(st);render();if(msg)toast(msg)})
+  .catch(e=>{pending--;sync();if(e.net){enqueue(fn,args);render();toast('Sin señal: se sube cuando vuelva.');return}toast('No se pudo guardar: '+e.message);load()});
 }
 function loginView(err){
  $('#app').className='';
@@ -190,11 +228,21 @@ function loginView(err){
  <form class="add" data-f="login"><label class="fl">Tu mail de Google<input type="email" name="email" required autocomplete="email" placeholder="nombre@gmail.com"></label><label class="fl">Tu nombre<input name="nombre" required autocomplete="given-name" placeholder="Valentin"></label><button class="btn">Entrar</button>${err?`<p class="sample" style="color:#C0392B">${esc(err)}</p>`:''}</form>`;
 }
 function load(){
- if(!WHO)return loginView();
- call('getState').then(st=>{S=st;if(V.day==null)V.day=curDay();render()})
-  .catch(e=>{if(String(e.message).indexOf('LOGIN')>=0){WHO='';lsSet('');return loginView()}
-   $('#main').innerHTML=`<p class="empty">No se pudo cargar la app.<br><small>${esc(e.message)}</small></p><button class="btn" onclick="location.reload()">Reintentar</button>`});
+ if(!WHO){splash(false);return loginView()}
+ const cached=jGet(kS(),null);
+ if(cached&&!S){S=cached;if(V.day==null)V.day=curDay();render();splash(false)}
+ net();
+ (queue().length?flush():Promise.resolve()).then(()=>call('getState')).then(st=>{if(queue().length)return;setS(st);if(V.day==null)V.day=curDay();render();splash(false)})
+  .catch(e=>{
+   if(e.net){setOff(true);if(S){render();splash(false);return}}
+   splash(false);
+   if(String(e.message).indexOf('LOGIN')>=0){WHO='';lsSet('');return loginView()}
+   $('#main').innerHTML=`<p class="empty">${e.net?'No hay señal y todavía no hay datos guardados en este celu.':'No se pudo cargar la app.'}<br><small>${esc(e.message)}</small></p><button class="btn" onclick="location.reload()">Reintentar</button>`});
 }
+function splash(on){const s=$('#splash');if(!s||on)return;if(s.dataset.gone)return;s.dataset.gone=1;const wait=Math.max(0,600-(Date.now()-T0));setTimeout(()=>{s.classList.add('out');setTimeout(()=>s.remove(),400)},wait)}
+window.addEventListener('online',()=>{setOff(false);flush().then(load)});
+window.addEventListener('offline',()=>setOff(true));
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&WHO&&navigator.onLine)flush().then(()=>{if(!queue().length)load()})});
 function sync(){const s=$('#sync');if(s)s.hidden=!pending}
 
 /* ---------- pantallas ---------- */
@@ -340,8 +388,8 @@ document.addEventListener('submit',e=>{
  if(e.target.dataset.f==='login'){
   const d=Object.fromEntries(new FormData(e.target)),em=d.email.trim().toLowerCase(),bt=e.target.querySelector('button');
   bt.textContent='Entrando…';bt.disabled=true;
-  call('login',[d.nombre.trim()],em).then(st=>{WHO=em;lsSet(em);S=st;V.day=null;render()})
-   .catch(err=>loginView(String(err.message).indexOf('LOGIN')>=0?'Revisá el mail.':'No se pudo entrar: '+err.message));
+  call('login',[d.nombre.trim()],em).then(st=>{WHO=em;lsSet(em);setS(st);V.day=null;render()})
+   .catch(err=>loginView(err.net?'Necesitás señal para entrar la primera vez.':String(err.message).indexOf('LOGIN')>=0?'Revisá el mail.':'No se pudo entrar: '+err.message));
   return;
  }
  if(!S)return;
@@ -359,6 +407,7 @@ document.addEventListener('change',e=>{
  if(t.dataset.mj){const m=Object.assign({},M());m[t.dataset.mj]=t.dataset.mj==='dias'?Math.max(1,Math.min(14,+t.value||1)):t.value;V.day=null;api('saveMajane',[m],()=>{Object.assign(S.majane,m)},'Majané guardado')}
 });
 WHO=lsGet();load();
+if('serviceWorker' in navigator){navigator.serviceWorker.register('/sw.js').catch(()=>{})}
 }
 
 </script>
